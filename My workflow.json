@@ -1,0 +1,476 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "811d2b40-79c5-46b8-977f-74bd5306e198",
+      "name": "Schedule Trigger (Every 15 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1728,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/tiangolo/fastapi/stargazers",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "30"
+            },
+            {
+              "name": "page",
+              "value": "1"
+            },
+            {
+              "name": "sort",
+              "value": "created"
+            },
+            {
+              "name": "direction",
+              "value": "desc"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.star+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "68c13eb3-70a0-48e8-bca6-d1a063248181",
+      "name": "Get Recent Stargazers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1536,
+        -16
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "6jW8WOe3g1SSy0wE",
+          "name": "Header Auth account 2"
+        }
+      },
+      "notes": "Fetches the latest 30 stargazers sorted by most recent. Uses Accept header to get starred_at timestamps."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst stargazers = [];\n\nfor (const item of items) {\n  const body = item.json.body || [];\n\n  for (const entry of body) {\n    const login = entry.user?.login;   // ✅ FIXED\n    const starredAt = entry.starred_at || null;\n\n    if (login) {\n      stargazers.push({\n        json: {\n          username: login,\n          starred_at: starredAt\n        }\n      });\n    }\n  }\n}\n\nreturn stargazers;"
+      },
+      "id": "f0de3ceb-174f-443a-9bf2-15e41ec894a4",
+      "name": "Parse Stargazer Logins",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1344,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "condition-login-exists",
+              "leftValue": "={{ $json.username }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f49dfab5-6b71-45b8-963d-f4e171f68e2c",
+      "name": "Login Exists?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        -1184,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/users/{{ $json.username }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1200
+            }
+          }
+        }
+      },
+      "id": "f8e0134e-ecb7-4d84-b412-77d656a0ae81",
+      "name": "Enrich: Fetch User Profile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1024,
+        -16
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "6jW8WOe3g1SSy0wE",
+          "name": "Header Auth account 2"
+        },
+        "httpBearerAuth": {
+          "id": "JmVYSxqgYCHNGWFb",
+          "name": "Bearer Auth account"
+        }
+      },
+      "notes": "Rate-limit handling: batchInterval of 1200ms ensures max ~50 req/min, well within GitHub's 5000/hr authenticated limit. Uses GitHub token via Header Auth credential."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "condition-followers",
+              "leftValue": "={{ $json.followers }}",
+              "rightValue": 100,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            },
+            {
+              "id": "condition-repos",
+              "leftValue": "={{ $json.public_repos }}",
+              "rightValue": 50,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "71787102-c7c6-4ac4-b9dc-e71828265277",
+      "name": "High-Value Filter (>100 followers OR >50 repos)",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        -832,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const user = item.json;\n\n  return {\n    json: {\n      login: user.login || 'N/A',\n      name: user.name || user.login,\n      company: user.company || 'Unknown Company',\n      bio: user.bio || 'No bio provided',\n      location: user.location || 'Unknown',\n      followers: user.followers || 0,\n      public_repos: user.public_repos || 0,\n      blog: user.blog || '',\n      profile_url: `https://github.com/${user.login}`,\n    }\n  };\n});"
+      },
+      "id": "424944f9-8aab-435d-9e85-1c038aae6de0",
+      "name": "Prepare User Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -640,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "openai/gpt-5-chat",
+          "mode": "list",
+          "cachedResultName": "OPENAI/GPT-5-CHAT"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You are a concise B2B sales assistant. Given a GitHub user's bio and company, write exactly ONE short sentence (max 25 words) explaining why we should reach out to them. Be specific, value-driven, and professional. Output ONLY the sentence, no preamble."
+            },
+            {
+              "content": "=GitHub user: {{ $json.name || \"Unknown User\" }}\nCompany: {{ $json.company || \"No company\" }}\nBio: {{ $json.bio || \"No bio available\" }}\nFollowers: {{ $json.followers || 0 }}\nPublic Repos: {{ $json.public_repos || 0 }}\n\nWrite a one-line sales pitch to reach out to this user."
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 120,
+          "temperature": 0.7
+        }
+      },
+      "id": "f3a87042-805c-4033-a09b-e2e8f14dee68",
+      "name": "AI: Generate Sales Pitch",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.4,
+      "position": [
+        -480,
+        -16
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "RooMZ9zpDJcsQZWT",
+          "name": "OpenAi account 2"
+        }
+      },
+      "notes": "Uses OpenAI GPT-4o-mini. You can swap this for any LLM node (Anthropic Claude, Groq, etc.)."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  return {\n    json: {\n      login: item.json.login || item.json.user?.login,\n      followers: item.json.followers || item.json.user?.followers,\n      public_repos: item.json.public_repos || item.json.user?.public_repos,\n      sentence: item.json.message?.content || item.json.sentence\n    }\n  };\n});"
+      },
+      "id": "d450493a-3899-4678-9064-aa2cfaa66d5a",
+      "name": "Merge User + AI Pitch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -176,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://hooks.slack.com/services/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",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "=User: {{$json[\"login\"]}} Followers: {{$json[\"followers\"]}} Repos: {{$json[\"public_repos\"]}}  Pitch: {{$json[\"sentence\"]}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b482fb63-6f82-42aa-8933-751d25187f09",
+      "name": "Send to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        -144
+      ],
+      "notes": "Set SLACK_WEBHOOK_URL in n8n Variables (Settings > Variables). Incoming Webhook URL from your Slack app."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://discord.com/api/webhooks/1486807213405241395/HqadjY_VYw9dyyIKyw4OVjd62O4DXxFJd9fI3svvNrOubWJBOupkKxU3OcNz6lc_V54a",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content",
+              "value": "User: Followers: Repos: Pitch: Reach out to Dave at @team-attention for innovative solutions and expertise with 88 public repos, showing a strong track record in software development. User:  Followers:  Repos:   Pitch: Reach out to cheekybastard for innovative solutions in Python, machine learning, JavaScript/TypeScript, and SQL with a wealth of experience in over 192 public repositories. User:  Followers:  Repos:   Pitch: Reach out to Pablo at SNGULAR for innovative tech solutions with his extensive GitHub profile showcasing 13 public repositories and 103 followers. User:  Followers:  Repos:   Pitch: Reach out to György Orosz at @ec-doris for top-tier NLP engineering expertise with a proven track record in over 130 public repositories. User:  Followers:  Repos:   Pitch: Reach out to Layth Zahid at Twoabstracts for expertly crafted solutions with 52 public repos showcasing their skills and knowledge. User:  Followers:  Repos:   Pitch: Reach out to prthamesh for potential collaboration as they are actively learning and building with a diverse portfolio of 31 public repositories. User:  Followers:  Repos:   Pitch: Reach out to Aayush Sarva at @atlanhq for expert guidance in building scalable data-centric systems that solve critical business problems. User:  Followers:  Repos:   Pitch: Reach out to Evstifeev Roman for expertly crafted REST APIs for the AU government and UNCEFACT, leveraging Python, Django, Flask, FastAPI, and more. User:  Followers:  Repos:   Pitch: Reach out to Santiago from @reciperium for expert software engineering skills in Python, Rust, JavaScript, and TypeScript with a strong portfolio of 126 public repos.User:  Followers:  Repos:   Pitch: Reach out to Jordan Eremieff for innovative solutions in software development with expertise showcased through 93 public repositories on GitHub. User:  Followers:  Repos:   Pitch: Reach out to Jay Rodge at @NVIDIA for expert guidance on maximizing AI development efficiency with NVIDIA GPUs and AI SDKs. "
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "312c179d-9336-4155-95f8-b7b3bb45e6bb",
+      "name": "Send to Discord",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        352,
+        144
+      ],
+      "notes": "Set DISCORD_WEBHOOK_URL in n8n Variables. Alternatively, connect only Slack OR Discord — not both."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nlet message = \"\";\n\nfor (const item of items) {\n  message += item.json.username + \" ⭐\\n\";\n}\n\nreturn [{\n  json: {\n    content: message\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        96,
+        144
+      ],
+      "id": "dff3de98-acac-459f-a8bb-aca04dd9e60b",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger (Every 15 min)": {
+      "main": [
+        [
+          {
+            "node": "Get Recent Stargazers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Recent Stargazers": {
+      "main": [
+        [
+          {
+            "node": "Parse Stargazer Logins",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Stargazer Logins": {
+      "main": [
+        [
+          {
+            "node": "Login Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Login Exists?": {
+      "main": [
+        [
+          {
+            "node": "Enrich: Fetch User Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich: Fetch User Profile": {
+      "main": [
+        [
+          {
+            "node": "High-Value Filter (>100 followers OR >50 repos)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High-Value Filter (>100 followers OR >50 repos)": {
+      "main": [
+        [
+          {
+            "node": "Prepare User Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare User Data": {
+      "main": [
+        [
+          {
+            "node": "AI: Generate Sales Pitch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: Generate Sales Pitch": {
+      "main": [
+        [
+          {
+            "node": "Merge User + AI Pitch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge User + AI Pitch": {
+      "main": [
+        [
+          {
+            "node": "Send to Slack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Discord": {
+      "main": [
+        []
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Send to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "a24f8f68-f31b-4416-b54f-64a6afff022e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a4a503fdb7e4b9cebae18016905529a0f64d100a6e0c88ac02851ea11934d885"
+  },
+  "id": "X8SLVCH4lyJ5515S",
+  "tags": []
+}
